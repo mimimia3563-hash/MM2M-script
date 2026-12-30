@@ -1,0 +1,260 @@
+-- MM2M panel (LocalScript in StarterPlayer > StarterPlayerScripts)
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+local farmPosition = Vector3.new(-27, 69, 27)
+
+local function getHumanoid()
+	local c = player.Character
+	return c and c:FindFirstChildOfClass("Humanoid"), c and c:FindFirstChild("HumanoidRootPart")
+end
+
+local function make(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do o[k] = v end
+	o.Parent = parent
+	return o
+end
+
+local function round(o) make("UICorner", {CornerRadius = UDim.new(0, 8)}, o) end
+
+local gui = make("ScreenGui", {Name = "MM2MPanel", ResetOnSpawn = false}, player:WaitForChild("PlayerGui"))
+
+local main = make("Frame", {Size = UDim2.fromOffset(360, 260), Position = UDim2.new(0.5, -180, 0.5, -130),
+	BackgroundColor3 = Color3.fromRGB(25, 25, 32), Active = true}, gui)
+round(main)
+
+local title = make("TextLabel", {Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1, Text = "MM2M panel",
+	TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 18, Active = true}, main)
+
+local close = make("TextButton", {Size = UDim2.fromOffset(30, 26), Position = UDim2.new(1, -34, 0, 4), Text = "X",
+	BackgroundColor3 = Color3.fromRGB(180, 50, 60), TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 14}, main)
+round(close)
+
+local openButton = make("ImageButton", {Size = UDim2.fromOffset(56, 56), Position = UDim2.new(0, 10, 0.5, 0),
+	Image = "rbxassetid://9432874158", BackgroundColor3 = Color3.fromRGB(25, 25, 32), Visible = false}, gui)
+round(openButton)
+
+-- Drag (mouse and touch)
+local function draggable(handle, target)
+	local moved = false
+	handle.InputBegan:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+		local start, origin = input.Position, target.Position
+		moved = false
+		local conn
+		conn = UIS.InputChanged:Connect(function(i)
+			if i == input or (input.UserInputType == Enum.UserInputType.MouseButton1 and i.UserInputType == Enum.UserInputType.MouseMovement) then
+				local d = i.Position - start
+				if d.Magnitude > 6 then moved = true end
+				target.Position = UDim2.new(origin.X.Scale, origin.X.Offset + d.X, origin.Y.Scale, origin.Y.Offset + d.Y)
+			end
+		end)
+		local ended
+		ended = input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				conn:Disconnect()
+				ended:Disconnect()
+			end
+		end)
+	end)
+	return function() return moved end
+end
+
+draggable(title, main)
+local wasDragged = draggable(openButton, openButton)
+close.Activated:Connect(function() main.Visible = false; openButton.Visible = true end)
+openButton.Activated:Connect(function()
+	if not wasDragged() then main.Visible = true; openButton.Visible = false end
+end)
+
+-- Tabs
+local pages = {}
+local function page(name, index)
+	local tab = make("TextButton", {Size = UDim2.new(0.25, -6, 0, 28), Position = UDim2.new(0.25 * (index - 1), 3, 0, 36),
+		Text = name, BackgroundColor3 = Color3.fromRGB(45, 45, 58), TextColor3 = Color3.new(1, 1, 1),
+		Font = Enum.Font.GothamBold, TextSize = 13}, main)
+	round(tab)
+	local p = make("ScrollingFrame", {Size = UDim2.new(1, -12, 1, -76), Position = UDim2.fromOffset(6, 70),
+		BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, Visible = index == 1,
+		AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new()}, main)
+	make("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, p)
+	table.insert(pages, p)
+	tab.Activated:Connect(function()
+		for _, other in ipairs(pages) do other.Visible = other == p end
+	end)
+	return p
+end
+
+local movement, farm, visuals, logPage = page("Movement", 1), page("Farm", 2), page("Visuals", 3), page("Log", 4)
+
+-- Log
+local logCount = 0
+local function log(text)
+	logCount += 1
+	make("TextLabel", {Size = UDim2.new(1, -8, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+		Text = os.date("%H:%M:%S") .. "  " .. text, TextColor3 = Color3.fromRGB(210, 210, 220), TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.Code, TextSize = 13, LayoutOrder = -logCount}, logPage)
+	local old = logPage:GetChildren()
+	if #old > 61 then
+		for _, o in ipairs(old) do
+			if o:IsA("TextLabel") and o.LayoutOrder == -(logCount - 60) then o:Destroy() end
+		end
+	end
+end
+
+-- Controls
+local function button(parent, text, callback)
+	local b = make("TextButton", {Size = UDim2.new(1, -8, 0, 32), Text = text, BackgroundColor3 = Color3.fromRGB(55, 55, 72),
+		TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.Gotham, TextSize = 14}, parent)
+	round(b)
+	b.Activated:Connect(function() callback(b) end)
+	return b
+end
+
+local function toggle(parent, name, callback)
+	local on = false
+	button(parent, name .. ": OFF", function(b)
+		on = not on
+		b.Text = name .. (on and ": ON" or ": OFF")
+		b.BackgroundColor3 = on and Color3.fromRGB(45, 140, 80) or Color3.fromRGB(55, 55, 72)
+		callback(on)
+		log(b.Text)
+	end)
+end
+
+local function numberBox(parent, placeholder, callback)
+	local box = make("TextBox", {Size = UDim2.new(1, -8, 0, 32), PlaceholderText = placeholder, Text = "",
+		BackgroundColor3 = Color3.fromRGB(40, 40, 50), TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.Gotham, TextSize = 14}, parent)
+	round(box)
+	box.FocusLost:Connect(function()
+		local n = tonumber(box.Text)
+		if n then callback(n); log(placeholder .. " = " .. n) end
+	end)
+end
+
+-- Movement
+local speed, jump, flySpeed = nil, nil, 60
+numberBox(movement, "Walk speed", function(n) speed = n end)
+numberBox(movement, "Jump power", function(n) jump = n end)
+numberBox(movement, "Fly speed", function(n) flySpeed = n end)
+
+local noclip, changed = false, {}
+toggle(movement, "Noclip", function(on)
+	noclip = on
+	if not on then
+		for part in pairs(changed) do part.CanCollide = true end
+		table.clear(changed)
+	end
+end)
+
+local flyVelocity, flyAttachment
+local function stopFly()
+	if flyVelocity then flyVelocity:Destroy(); flyAttachment:Destroy(); flyVelocity = nil end
+	local hum = getHumanoid()
+	if hum then hum.PlatformStand = false end
+end
+
+local flying = false
+toggle(movement, "Fly", function(on)
+	flying = on
+	if not on then stopFly() end
+end)
+
+RunService.Stepped:Connect(function()
+	if noclip and player.Character then
+		for _, part in ipairs(player.Character:GetDescendants()) do
+			if part:IsA("BasePart") and part.CanCollide then
+				changed[part] = true
+				part.CanCollide = false
+			end
+		end
+	end
+end)
+
+RunService.RenderStepped:Connect(function()
+	local hum, root = getHumanoid()
+	if not hum or not root then return end
+	if speed then hum.WalkSpeed = speed end
+	if jump then hum.UseJumpPower = true; hum.JumpPower = jump end
+	if not flying then return end
+	if not flyVelocity or flyAttachment.Parent ~= root then
+		stopFly()
+		flyAttachment = make("Attachment", {}, root)
+		flyVelocity = make("LinearVelocity", {Attachment0 = flyAttachment, MaxForce = math.huge}, root)
+	end
+	hum.PlatformStand = true
+	-- Joystick/WASD, following where the camera looks (up and down too)
+	local move = hum.MoveDirection
+	local look = camera.CFrame.LookVector
+	local flat = Vector3.new(look.X, 0, look.Z)
+	local up = flat.Magnitude > 0 and move:Dot(flat.Unit) * look.Y or 0
+	flyVelocity.VectorVelocity = (move + Vector3.new(0, up, 0)) * flySpeed
+	root.CFrame = CFrame.lookAt(root.Position, root.Position + (flat.Magnitude > 0 and flat or root.CFrame.LookVector))
+	root.AssemblyAngularVelocity = Vector3.zero
+end)
+
+-- Farm
+local positionLabel
+local function teleportFarm()
+	local _, root = getHumanoid()
+	if root then root.CFrame = CFrame.new(farmPosition); log("Teleported to farm") end
+end
+button(farm, "Teleport to my farm", teleportFarm)
+button(farm, "Set farm to where I stand", function()
+	local _, root = getHumanoid()
+	if root then
+		farmPosition = root.Position
+		local text = string.format("%.0f, %.0f, %.0f", farmPosition.X, farmPosition.Y, farmPosition.Z)
+		positionLabel.Text = "Farm: " .. text
+		log("Farm set to " .. text)
+	end
+end)
+positionLabel = button(farm, "Farm: -27, 69, 27", function() end)
+
+-- Visuals
+local esp = false
+local function updateEsp()
+	for _, other in ipairs(Players:GetPlayers()) do
+		local c = other ~= player and other.Character
+		if c then
+			local h = c:FindFirstChild("MM2M_ESP")
+			if esp and not h then
+				make("Highlight", {Name = "MM2M_ESP", FillTransparency = 0.6, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop}, c)
+			elseif not esp and h then
+				h:Destroy()
+			end
+		end
+	end
+end
+toggle(visuals, "Player ESP", function(on) esp = on; updateEsp() end)
+task.spawn(function()
+	while gui.Parent do updateEsp(); task.wait(1) end
+end)
+
+local saved
+toggle(visuals, "Fullbright", function(on)
+	if on then
+		saved = {Ambient = Lighting.Ambient, Brightness = Lighting.Brightness, ClockTime = Lighting.ClockTime,
+			FogEnd = Lighting.FogEnd, GlobalShadows = Lighting.GlobalShadows}
+		Lighting.Ambient = Color3.new(1, 1, 1)
+		Lighting.Brightness, Lighting.ClockTime, Lighting.FogEnd, Lighting.GlobalShadows = 2, 14, 100000, false
+	else
+		for k, v in pairs(saved) do Lighting[k] = v end
+	end
+end)
+numberBox(visuals, "Camera FOV (30-120)", function(n) camera.FieldOfView = math.clamp(n, 30, 120) end)
+
+-- Events
+Players.PlayerAdded:Connect(function(p) log(p.Name .. " joined") end)
+Players.PlayerRemoving:Connect(function(p) log(p.Name .. " left") end)
+player.CharacterAdded:Connect(function()
+	table.clear(changed)
+	log("Respawned")
+end)
+log("MM2M panel loaded")
