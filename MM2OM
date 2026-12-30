@@ -36,6 +36,18 @@ local close = make("TextButton", {Size = UDim2.fromOffset(30, 26), Position = UD
 	BackgroundColor3 = Color3.fromRGB(180, 50, 60), TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 14}, main)
 round(close)
 
+local minimize = make("TextButton", {Size = UDim2.fromOffset(30, 26), Position = UDim2.new(1, -68, 0, 4), Text = "-",
+	BackgroundColor3 = Color3.fromRGB(55, 55, 72), TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 18}, main)
+round(minimize)
+
+main.ClipsDescendants = true
+local minimized = false
+minimize.Activated:Connect(function()
+	minimized = not minimized
+	main.Size = UDim2.fromOffset(360, minimized and 34 or 260)
+	minimize.Text = minimized and "+" or "-"
+end)
+
 local openButton = make("ImageButton", {Size = UDim2.fromOffset(56, 56), Position = UDim2.new(0, 10, 0.5, 0),
 	Image = "rbxassetid://9432874158", BackgroundColor3 = Color3.fromRGB(25, 25, 32), Visible = false}, gui)
 round(openButton)
@@ -203,9 +215,26 @@ end)
 local positionLabel
 local function teleportFarm()
 	local _, root = getHumanoid()
-	if root then root.CFrame = CFrame.new(farmPosition); log("Teleported to farm") end
+	if root then root.CFrame = CFrame.new(farmPosition) end
 end
-button(farm, "Teleport to my farm", teleportFarm)
+button(farm, "Teleport to my farm", function()
+	teleportFarm()
+	log("Teleported to farm")
+end)
+
+local loopDelay, loopId = 3, 0
+numberBox(farm, "Loop seconds (default 3)", function(n) loopDelay = math.max(n, 0.5) end)
+toggle(farm, "Loop teleport", function(on)
+	loopId += 1 -- stops any older loop
+	local id = loopId
+	if not on then return end
+	task.spawn(function()
+		while id == loopId do
+			teleportFarm()
+			task.wait(loopDelay)
+		end
+	end)
+end)
 button(farm, "Set farm to where I stand", function()
 	local _, root = getHumanoid()
 	if root then
